@@ -1,0 +1,21 @@
+# Runs, environments and downloaded weights
+/_*/
+/runs/
+/checkpoints/
+/out/
+weights/
+wandb/
+logs/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.wandb
+!assets/*.pt
+
+# Python
+__pycache__/
+*.py[codz]
+*.egg-info/
+.pytest_cache/
+.venv/

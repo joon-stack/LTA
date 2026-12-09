@@ -1,0 +1,15 @@
+[
+  {
+    "path": "third_party/minWM",
+    "url": "https://github.com/shengshu-ai/minWM",
+    "commit": "75322cc41e1d8386b32919a54a058d7841acbf90",
+    "license": "Apache-2.0",
+    "excluded": [
+      "assets/",
+      "files Wan training does not use (docs, tests, tools, demos, docker, CI, HunyuanVideo model code and configs, text encoder, data preprocessing)"
+    ],
+    "files": 105,
+    "skipped": 21,
+    "checkout_modified": false
+  }
+]

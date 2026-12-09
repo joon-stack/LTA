@@ -1,0 +1,41 @@
+{
+  "stages": {
+    "sft": {
+      "compile": "kernels",
+      "checkpoint_stride": 0,
+      "vae_batch_size": 2,
+      "vae_cuda_graphs": true,
+      "fsdp_mode": "retain_update",
+      "action_transport": "compact",
+      "geometry_batch_size": 20,
+      "vae_memory_format": "channels_last_3d"
+    },
+    "ar": {
+      "compile": "kernels",
+      "checkpoint_stride": 0,
+      "vae_batch_size": 2,
+      "vae_cuda_graphs": true,
+      "geometry_batch_size": 20,
+      "fsdp_mode": "retain_update"
+    },
+    "cd": {
+      "compile": "kernels",
+      "checkpoint_stride": 0,
+      "vae_batch_size": 2,
+      "vae_cuda_graphs": true,
+      "geometry_batch_size": 20,
+      "fsdp_mode": "retain_update",
+      "reuse_empty_teacher": true
+    },
+    "dmd": {
+      "compile": "kernels",
+      "checkpoint_stride": 0,
+      "vae_batch_size": 2,
+      "vae_cuda_graphs": false,
+      "geometry_batch_size": 20,
+      "fsdp_mode": "retain_update",
+      "reuse_empty_teacher": true,
+      "activation_offload": false
+    }
+  }
+}

@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Latent Transform Attention</title>
+  <meta name="description" content="Latent Transform Attention (LTA) learns latent actions as orthogonal matrices and uses them inside attention.">
+  <meta property="og:title" content="Self-Supervised Camera-Controllable World Models with Latent Transform Attention">
+  <meta property="og:description" content="Latent Transform Attention (LTA) learns latent actions as orthogonal matrices and uses them inside attention.">
+  <meta property="og:image" content="media/share.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e53935'/%3E%3Cpath d='M9 8v16h11' stroke='white' stroke-width='3.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600;700;800;900&family=Open+Sans:wght@700&display=swap">
+  <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="site.css">
+  <style>
+    .lead-note { max-width: 760px; margin: 10px auto 0; color: #5f6368; font-size: 15px; text-align: center; }
+    .example-tabs.tabs-top { margin: 0 0 10px; }
+    .long-rows .long-top { display: flex; justify-content: center; align-items: center; gap: 2%; margin-bottom: 4px; }
+    .long-rows video.long-source { flex: none; width: 21.18%; }
+    .long-rows .long-source-path { flex: none; width: 18.82%; margin-top: 0;
+      grid-template-columns: minmax(0, 1fr) !important; }
+    @media (max-width: 640px) { .long-rows video.long-source { width: 46%; } .long-rows .long-source-path { width: 40%; } }
+    .video-card video { touch-action: pan-y; }
+    .video-wrap { position: relative; }
+    .video-wrap.small { max-width: 560px; margin: 0 auto; }
+    .video-wrap.narrow { max-width: 860px; margin: 0 auto; }
+    .video-wrap video.small, .video-wrap video.narrow { max-width: none; }
+    .pause-button { position: absolute; transform: translateY(-50%); padding: 1px 9px; border: 0; border-radius: 9999px;
+      background: #f1f3f4; color: #202124; font: inherit; font-size: 12px; line-height: 1.5; cursor: pointer; }
+    .pause-button:hover { background: #e3e6e8; }
+    .seek-knob { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; box-sizing: border-box;
+      border-radius: 50%; background: #202124; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .3);
+      pointer-events: none; transition: transform .1s; }
+    .video-wrap.hot .seek-knob { transform: scale(1.4); }
+  </style>
+</head>
+<body>
+  <nav class="topnav" aria-label="Sections">
+    <div class="wrap nav-row">
+      <a class="mark" href="#top">LTA</a>
+      <div class="nav-links">
+        <a href="#method">Method</a><a href="#keyboard">Keyboard</a><a href="#results">Video WM</a><a href="#matrix">Video to video</a><a href="#handheld">Handheld</a><a href="#moving">Moving content</a><a href="#nvs">NVS</a>
+        
+      </div>
+    </div>
+    <div class="progress" id="progress" aria-hidden="true"></div>
+  </nav>
+
+  <header class="th" id="top">
+    <div class="wrap th-head">
+      <h1 class="th-title">Self-Supervised Camera-Controllable World Models <span>with Latent Transform Attention</span></h1>
+      <p class="authors"><span>Youngjoon Jeong<sup>1*</sup></span><span>Hyunwoo Ryu<sup>2*</sup></span><span>Jinwoo Kim<sup>3</sup></span><span>Thomas W. Mitchel<sup>4</sup></span><span>Floor Eijkelboom<sup>5</sup></span><span>Gihoon Kim<sup>1</sup></span><span>Takeru Miyato<sup>6</sup></span><span>Vincent Sitzmann<sup>2†</sup></span><span>Taesup Kim<sup>1†</sup></span></p><p class="affils"><sup>1</sup>Seoul National University &middot; <sup>2</sup>Massachusetts Institute of Technology &middot; <sup>3</sup>KAIST &middot; <sup>4</sup>Reactor &middot; <sup>5</sup>University of Amsterdam &middot; <sup>6</sup>Elorian AI</p><p class="affils author-note">*Equal contribution &nbsp; †Equal advising</p>
+      <div class="links"><span class="pill off" title="not public yet">Paper</span><span class="pill off" title="not public yet">arXiv</span><span class="pill off" title="not public yet">Code</span><span class="pill off" title="not public yet">Models</span></div>
+    </div>
+  </header>
+
+  <section class="band tldr" id="tldr"><div class="wrap">
+      <p class="tldr-line"><span class="tldr-tag">TL;DR</span> LTA learns composable camera actions directly from videos, without camera pose supervision. By encoding actions as transformations inside attention, it enables accurate long-horizon camera control, motion transfer across scenes, and keyboard-driven world models. To our knowledge, it is the first latent action world model whose long autoregressive videos keep following the camera actions.</p>
+      <details class="abstract"><summary>Abstract</summary><p>Latent actions learned from unlabeled video are a promising alternative to action labels for training controllable video world models. However, a latent action only relates a pair of views, so a set of latent actions can be locally sound yet globally unsound: each is valid for its own pair of views, but together they may not correspond to any globally consistent whole. Recent methods address this by regularizing latent actions to be compositional, but such regularization is often too strict and does not necessarily make the model exploit this structure. We instead let compositionality emerge from the way the model uses latent actions. To this end, we introduce Latent Transform Attention (LTA), which represents latent actions as orthogonal matrices and uses them inside attention as relative transformations between views. In this way, reconstruction itself depends on compositions of latent actions, which encourages compositionality without explicit regularization. We learn compositional, order-dependent actions through novel view synthesis with only a reconstruction loss and transfer them to a pretrained video diffusion model to train the camera-controllable video world model. Across novel view synthesis and video world models, LTA controls camera motion more accurately than prior latent action models, with larger gains for more views and longer videos than seen in training. It is also competitive with conditioning on estimated SE(3) camera poses, suggesting that an explicit SE(3) parameterization may not be required.</p></details></div></section>
+
+  <div class="wrap th-video" id="teaser">
+      <video id="teaser-video" src="media/teaser.mp4" poster="media/teaser.jpg" controls muted playsinline preload="auto"></video>
+    </div>
+
+  <section class="band" id="method">
+    <div class="wrap">
+      <h2 class="section-title">How LTA works</h2>
+      <div class="section-text"><p>Existing latent action models typically encode the motion between two frames as a vector.
+        While effective for pairwise conditioning, these representations do not naturally express how multiple frames relate
+        to one another. LTA instead represents latent actions as orthogonal transformations, allowing attention to directly
+        reason about relative transformations between any pair of frames.</p></div>
+      <figure class="method-still"><img src="media/method_still.webp" width="3004" height="1797"
+        loading="lazy" decoding="async" alt="LTA in three panels: learning latent actions with novel view synthesis, fine-tuning the video world model, camera control at inference"></figure>
+      <div class="steps"><div class="step"><h3>Latent Transform Attention</h3><p>Queries, keys and values of each view are rotated into a shared latent frame, so attention between two views sees only their relative transformation.</p></div><div class="step"><h3>Learning latent actions through NVS</h3><p>An encoder maps a reference view and another view to a block-diagonal rotation, four 16 &times; 16 blocks. A decoder renders new views from context views, trained with reconstruction only.</p></div><div class="step"><h3>Camera-controllable video world models</h3><p>The frozen encoder conditions Wan2.1 through a parallel attention branch. Motion comes from a source video or from keys, and the scene from the context views.</p></div></div>
+    </div>
+  </section>
+
+  <!-- 12-07 order (유현우, 12-05: keyboard = flagship right after Method, then long-horizon transfer and the other results,
+       NVS at the bottom; user: "일단 이거 다 반영하자") -->
+  <section class="band" id="keyboard">
+    <div class="wrap">
+      <h2 class="section-title">Keyboard control</h2>
+      <div class="section-text"><p>Latent actions transfer between videos, so a camera move rendered in a simple simulator can
+        steer real and game scenes.</p>
+        <p class="kp-claim">No action labels are used, and the world model is not fine-tuned on simulator video.</p>
+        <p>Pick a scene, then press a key or a numbered combination.</p></div>
+      <div class="kp-scenes">
+        <div class="seg" role="tablist" aria-label="Scenes"><button type="button" role="tab" aria-selected="true" data-kpset="real">Real scenes</button><button type="button" role="tab" aria-selected="false" data-kpset="game">Game scenes</button></div>
+        <div class="kp-strips"><div class="kp-strip" data-kpstrip="real"><button type="button" class="kp-scene" data-scene="67" aria-pressed="false"><img src="media/kp_thumb_67.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Lakeside lawn</span></button><button type="button" class="kp-scene" data-scene="39" aria-pressed="false"><img src="media/kp_thumb_39.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Living room</span></button><button type="button" class="kp-scene" data-scene="44" aria-pressed="false"><img src="media/kp_thumb_44.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Dining room</span></button><button type="button" class="kp-scene" data-scene="47" aria-pressed="false"><img src="media/kp_thumb_47.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Bedroom</span></button><button type="button" class="kp-scene" data-scene="63" aria-pressed="false"><img src="media/kp_thumb_63.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Villa driveway</span></button><button type="button" class="kp-scene" data-scene="69" aria-pressed="false"><img src="media/kp_thumb_69.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Poolside</span></button><button type="button" class="kp-scene" data-scene="72" aria-pressed="false"><img src="media/kp_thumb_72.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Vineyard hills</span></button><button type="button" class="kp-scene" data-scene="76" aria-pressed="false"><img src="media/kp_thumb_76.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Snowy lodge</span></button><button type="button" class="kp-scene" data-scene="29" aria-pressed="false"><img src="media/kp_thumb_29.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Glass building</span></button><button type="button" class="kp-scene" data-scene="35" aria-pressed="false"><img src="media/kp_thumb_35.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Building entrance</span></button><button type="button" class="kp-scene" data-scene="33" aria-pressed="false"><img src="media/kp_thumb_33.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Domed palace</span></button></div><div class="kp-strip" data-kpstrip="game" hidden><button type="button" class="kp-scene" data-scene="00" aria-pressed="false"><img src="media/kp_thumb_00.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Forest village</span></button><button type="button" class="kp-scene" data-scene="02" aria-pressed="false"><img src="media/kp_thumb_02.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Cyberpunk</span></button><button type="button" class="kp-scene" data-scene="03" aria-pressed="false"><img src="media/kp_thumb_03.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Cartoon valley</span></button><button type="button" class="kp-scene" data-scene="04" aria-pressed="false"><img src="media/kp_thumb_04.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Retro kitchen</span></button><button type="button" class="kp-scene" data-scene="05" aria-pressed="false"><img src="media/kp_thumb_05.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Desert city</span></button><button type="button" class="kp-scene" data-scene="06" aria-pressed="false"><img src="media/kp_thumb_06.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Future street</span></button><button type="button" class="kp-scene" data-scene="07" aria-pressed="false"><img src="media/kp_thumb_07.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Wooden study</span></button><button type="button" class="kp-scene" data-scene="08" aria-pressed="false"><img src="media/kp_thumb_08.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Gilded hall</span></button><button type="button" class="kp-scene" data-scene="10" aria-pressed="false"><img src="media/kp_thumb_10.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Saloon</span></button><button type="button" class="kp-scene" data-scene="11" aria-pressed="false"><img src="media/kp_thumb_11.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Courtyard</span></button><button type="button" class="kp-scene" data-scene="12" aria-pressed="false"><img src="media/kp_thumb_12.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Fantasy meadow</span></button><button type="button" class="kp-scene" data-scene="13" aria-pressed="false"><img src="media/kp_thumb_13.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Graffiti alley</span></button><button type="button" class="kp-scene" data-scene="14" aria-pressed="false"><img src="media/kp_thumb_14.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Bronze structure</span></button><button type="button" class="kp-scene" data-scene="16" aria-pressed="false"><img src="media/kp_thumb_16.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Broadcast studio</span></button><button type="button" class="kp-scene" data-scene="17" aria-pressed="false"><img src="media/kp_thumb_17.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Cabin</span></button><button type="button" class="kp-scene" data-scene="18" aria-pressed="false"><img src="media/kp_thumb_18.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Dungeon</span></button><button type="button" class="kp-scene" data-scene="19" aria-pressed="false"><img src="media/kp_thumb_19.jpg" width="128" height="128" alt="" loading="lazy" decoding="async"><span>Brick walkway</span></button></div>
+          <button type="button" class="kp-nav" data-dir="-1" aria-label="More scenes to the left" hidden>&lsaquo;</button>
+          <button type="button" class="kp-nav" data-dir="1" aria-label="More scenes to the right" hidden>&rsaquo;</button></div>
+      </div>
+      <div class="kp-deck">
+        <div class="kp-left">
+          <div class="kp-row">
+            <div class="kb-pad kp-pad" id="kb-pad" tabindex="0" aria-label="Keys bound to latent actions"><div class="kp-keys"><button type="button" class="key" data-key="q" aria-pressed="false" aria-label="roll left"><b>Q</b><small>roll left</small></button><button type="button" class="key" data-key="w" aria-pressed="false" aria-label="forward"><b>W</b><small>forward</small></button><button type="button" class="key" data-key="e" aria-pressed="false" aria-label="roll right"><b>E</b><small>roll right</small></button><button type="button" class="key" data-key="r" aria-pressed="false" aria-label="up"><b>R</b><small>up</small></button><span class="kp-sep"></span><span class="spacer"></span><button type="button" class="key wide" data-key="up" aria-pressed="false" aria-label="tilt up"><b>&uarr;</b><small>tilt up</small></button><span class="spacer"></span><button type="button" class="key" data-key="a" aria-pressed="false" aria-label="left"><b>A</b><small>left</small></button><button type="button" class="key" data-key="s" aria-pressed="false" aria-label="back"><b>S</b><small>back</small></button><button type="button" class="key" data-key="d" aria-pressed="false" aria-label="right"><b>D</b><small>right</small></button><button type="button" class="key" data-key="f" aria-pressed="false" aria-label="down"><b>F</b><small>down</small></button><span class="kp-sep"></span><button type="button" class="key wide" data-key="left" aria-pressed="false" aria-label="turn left"><b>&larr;</b><small>turn left</small></button><button type="button" class="key wide" data-key="down" aria-pressed="false" aria-label="tilt down"><b>&darr;</b><small>tilt down</small></button><button type="button" class="key wide" data-key="right" aria-pressed="false" aria-label="turn right"><b>&rarr;</b><small>turn right</small></button></div></div>
+            <div class="kp-combos" id="kp-combos" aria-label="Key combinations"><button type="button" class="kp-combo" data-combo="0" aria-pressed="false" title="R &amp;times;6, R+&amp;darr; &amp;times;8, W &amp;times;10, W+&amp;larr; &amp;times;8" data-segs="r:6;r down:8;w:10;w left:8"><span class="kp-num">1</span><span class="kp-cname">Drone</span></button><button type="button" class="kp-combo" data-combo="1" aria-pressed="false" title="D+&amp;larr;+R &amp;times;16, D+&amp;larr;+F &amp;times;16" data-segs="d left r:16;d left f:16"><span class="kp-num">2</span><span class="kp-cname">Spiral</span></button><button type="button" class="kp-combo" data-combo="2" aria-pressed="false" title="D+&amp;larr; &amp;times;32" data-segs="d left:32"><span class="kp-num">3</span><span class="kp-cname">Orbit</span></button><button type="button" class="kp-combo" data-combo="3" aria-pressed="false" title="W &amp;times;6, &amp;rarr; &amp;times;26" data-segs="w:6;right:26"><span class="kp-num">4</span><span class="kp-cname">Walk and turn</span></button><button type="button" class="kp-combo" data-combo="4" aria-pressed="false" title="F+&amp;uarr; &amp;times;16, &amp;rarr; &amp;times;16" data-segs="f up:16;right:16"><span class="kp-num">5</span><span class="kp-cname">Low angle</span></button><button type="button" class="kp-combo" data-combo="5" aria-pressed="false" title="S &amp;times;8, W &amp;times;24" data-segs="s:8;w:24"><span class="kp-num">6</span><span class="kp-cname">Back up, then walk</span></button><button type="button" class="kp-combo" data-combo="6" aria-pressed="false" title="D+E &amp;times;16, D &amp;times;16" data-segs="d e:16;d:16"><span class="kp-num">7</span><span class="kp-cname">Banked slide</span></button><button type="button" class="kp-combo" data-combo="7" aria-pressed="false" title="D &amp;times;16, D+R &amp;times;16" data-segs="d:16;d r:16"><span class="kp-num">8</span><span class="kp-cname">Rising slide</span></button><button type="button" class="kp-combo" data-combo="8" aria-pressed="false" title="A+&amp;rarr; &amp;times;16, W+&amp;rarr; &amp;times;16" data-segs="a right:16;w right:16"><span class="kp-num">9</span><span class="kp-cname">Orbit and exit</span></button></div>
+          </div>
+          <div class="kp-info">
+            <div class="kp-rate" role="group" aria-label="Playback speed"><span>Speed</span><button type="button" data-rate="1" aria-pressed="false">1&times;</button><button type="button" data-rate="2" aria-pressed="true">2&times;</button></div>
+            <div class="kp-caption"><kbd id="kp-cap-key">W</kbd><div><b id="kp-cap-name">Forward</b></div></div>
+          </div>
+        </div>
+        <div class="kp-stage"><div class="kp-frame kp-src" id="kp-src"><video class="kp-src-v" data-keys="w" muted loop playsinline preload="none" poster="media/key_w_u4.jpg" data-src="media/key_w_u4.mp4" aria-label="Simulator clip for forward" hidden></video><video class="kp-src-v" data-keys="s" muted loop playsinline preload="none" poster="media/key_s_u4.jpg" data-src="media/key_s_u4.mp4" aria-label="Simulator clip for back" hidden></video><video class="kp-src-v" data-keys="a" muted loop playsinline preload="none" poster="media/key_a_u4.jpg" data-src="media/key_a_u4.mp4" aria-label="Simulator clip for left" hidden></video><video class="kp-src-v" data-keys="d" muted loop playsinline preload="none" poster="media/key_d_u4.jpg" data-src="media/key_d_u4.mp4" aria-label="Simulator clip for right" hidden></video><video class="kp-src-v" data-keys="r" muted loop playsinline preload="none" poster="media/key_r_u4.jpg" data-src="media/key_r_u4.mp4" aria-label="Simulator clip for up" hidden></video><video class="kp-src-v" data-keys="f" muted loop playsinline preload="none" poster="media/key_f_u4.jpg" data-src="media/key_f_u4.mp4" aria-label="Simulator clip for down" hidden></video><video class="kp-src-v" data-keys="left" muted loop playsinline preload="none" poster="media/key_left_u4.jpg" data-src="media/key_left_u4.mp4" aria-label="Simulator clip for turn left" hidden></video><video class="kp-src-v" data-keys="right" muted loop playsinline preload="none" poster="media/key_right_u4.jpg" data-src="media/key_right_u4.mp4" aria-label="Simulator clip for turn right" hidden></video><video class="kp-src-v" data-keys="up" muted loop playsinline preload="none" poster="media/key_up_u4.jpg" data-src="media/key_up_u4.mp4" aria-label="Simulator clip for tilt up" hidden></video><video class="kp-src-v" data-keys="down" muted loop playsinline preload="none" poster="media/key_down_u4.jpg" data-src="media/key_down_u4.mp4" aria-label="Simulator clip for tilt down" hidden></video><video class="kp-src-v" data-keys="q" muted loop playsinline preload="none" poster="media/key_q_u4.jpg" data-src="media/key_q_u4.mp4" aria-label="Simulator clip for roll left" hidden></video><video class="kp-src-v" data-keys="e" muted loop playsinline preload="none" poster="media/key_e_u4.jpg" data-src="media/key_e_u4.mp4" aria-label="Simulator clip for roll right" hidden></video><video class="kp-src-v" data-keys="a right" muted loop playsinline preload="none" poster="media/kp_unit_a-right.jpg" data-src="media/kp_unit_a-right.mp4" aria-label="Simulator clip for left + turn right" hidden></video><video class="kp-src-v" data-keys="d e" muted loop playsinline preload="none" poster="media/kp_unit_d-e.jpg" data-src="media/kp_unit_d-e.mp4" aria-label="Simulator clip for right + roll right" hidden></video><video class="kp-src-v" data-keys="d left" muted loop playsinline preload="none" poster="media/kp_unit_d-left.jpg" data-src="media/kp_unit_d-left.mp4" aria-label="Simulator clip for right + turn left" hidden></video><video class="kp-src-v" data-keys="d left f" muted loop playsinline preload="none" poster="media/kp_unit_d-left-f.jpg" data-src="media/kp_unit_d-left-f.mp4" aria-label="Simulator clip for right + turn left + down" hidden></video><video class="kp-src-v" data-keys="d left r" muted loop playsinline preload="none" poster="media/kp_unit_d-left-r.jpg" data-src="media/kp_unit_d-left-r.mp4" aria-label="Simulator clip for right + turn left + up" hidden></video><video class="kp-src-v" data-keys="d r" muted loop playsinline preload="none" poster="media/kp_unit_d-r.jpg" data-src="media/kp_unit_d-r.mp4" aria-label="Simulator clip for right + up" hidden></video><video class="kp-src-v" data-keys="f up" muted loop playsinline preload="none" poster="media/kp_unit_f-up.jpg" data-src="media/kp_unit_f-up.mp4" aria-label="Simulator clip for down + tilt up" hidden></video><video class="kp-src-v" data-keys="r down" muted loop playsinline preload="none" poster="media/kp_unit_r-down.jpg" data-src="media/kp_unit_r-down.mp4" aria-label="Simulator clip for up + tilt down" hidden></video><video class="kp-src-v" data-keys="w left" muted loop playsinline preload="none" poster="media/kp_unit_w-left.jpg" data-src="media/kp_unit_w-left.mp4" aria-label="Simulator clip for forward + turn left" hidden></video><video class="kp-src-v" data-keys="w right" muted loop playsinline preload="none" poster="media/kp_unit_w-right.jpg" data-src="media/kp_unit_w-right.mp4" aria-label="Simulator clip for forward + turn right" hidden></video><span class="kp-badge">Source video</span></div>
+          <span class="kp-arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span>
+          <div class="kp-frame" id="kp-frame"><img id="kp-start" alt="" src="media/kp_start_67.jpg">
+          <video id="kp-keys" muted loop playsinline preload="none"></video><video id="kp-combo" muted loop playsinline preload="none"></video>
+          <span class="kp-badge">LTA</span></div>
+          <div class="kp-src-keys" id="kp-src-keys"><figure class="kp-mini" data-key="w" hidden><video muted loop playsinline preload="none" poster="media/key_w_u4.jpg" data-src="media/key_w_u4.mp4" aria-label="Simulator clip for forward"></video><kbd>W</kbd></figure><figure class="kp-mini" data-key="s" hidden><video muted loop playsinline preload="none" poster="media/key_s_u4.jpg" data-src="media/key_s_u4.mp4" aria-label="Simulator clip for back"></video><kbd>S</kbd></figure><figure class="kp-mini" data-key="a" hidden><video muted loop playsinline preload="none" poster="media/key_a_u4.jpg" data-src="media/key_a_u4.mp4" aria-label="Simulator clip for left"></video><kbd>A</kbd></figure><figure class="kp-mini" data-key="d" hidden><video muted loop playsinline preload="none" poster="media/key_d_u4.jpg" data-src="media/key_d_u4.mp4" aria-label="Simulator clip for right"></video><kbd>D</kbd></figure><figure class="kp-mini" data-key="r" hidden><video muted loop playsinline preload="none" poster="media/key_r_u4.jpg" data-src="media/key_r_u4.mp4" aria-label="Simulator clip for up"></video><kbd>R</kbd></figure><figure class="kp-mini" data-key="f" hidden><video muted loop playsinline preload="none" poster="media/key_f_u4.jpg" data-src="media/key_f_u4.mp4" aria-label="Simulator clip for down"></video><kbd>F</kbd></figure><figure class="kp-mini" data-key="left" hidden><video muted loop playsinline preload="none" poster="media/key_left_u4.jpg" data-src="media/key_left_u4.mp4" aria-label="Simulator clip for turn left"></video><kbd>&larr;</kbd></figure><figure class="kp-mini" data-key="right" hidden><video muted loop playsinline preload="none" poster="media/key_right_u4.jpg" data-src="media/key_right_u4.mp4" aria-label="Simulator clip for turn right"></video><kbd>&rarr;</kbd></figure><figure class="kp-mini" data-key="up" hidden><video muted loop playsinline preload="none" poster="media/key_up_u4.jpg" data-src="media/key_up_u4.mp4" aria-label="Simulator clip for tilt up"></video><kbd>&uarr;</kbd></figure><figure class="kp-mini" data-key="down" hidden><video muted loop playsinline preload="none" poster="media/key_down_u4.jpg" data-src="media/key_down_u4.mp4" aria-label="Simulator clip for tilt down"></video><kbd>&darr;</kbd></figure><figure class="kp-mini" data-key="q" hidden><video muted loop playsinline preload="none" poster="media/key_q_u4.jpg" data-src="media/key_q_u4.mp4" aria-label="Simulator clip for roll left"></video><kbd>Q</kbd></figure><figure class="kp-mini" data-key="e" hidden><video muted loop playsinline preload="none" poster="media/key_e_u4.jpg" data-src="media/key_e_u4.mp4" aria-label="Simulator clip for roll right"></video><kbd>E</kbd></figure></div></div>
+      </div>
+      <p class="kp-note">Each key is one latent action, encoded once from a short simulator clip. LTA multiplies the matrices of
+        keys held together. Source videos of combinations are rendered only for viewing.</p>
+    </div>
+  </section>
+
+  <section class="band" id="results">
+    <div class="wrap">
+      <h2 class="section-title">Camera control in video world models</h2>
+      <div class="q" id="transfer">
+        <h3 id="heading-transfer">Against previous latent action models</h3>
+        <p>Every model generates 192 frames autoregressively, three times its 64-frame training horizon. Same backbone, training data and 13 context views; only the latent actions differ. Camera paths estimated from each video are drawn under it over the source path in grey.</p>
+        <div data-length-panel="long">
+        <figure class="video-card long-rows" data-long-rows>
+          <div class="example-tabs tabs-top" role="group" aria-label="Examples">
+            <button type="button" aria-pressed="true" data-gen="media/cmp_long192_1_gen.mp4" data-source="media/cmp_long192_1_source.mp4" data-path="paths/long192_1.js">Example 1</button>
+            <button type="button" aria-pressed="false" data-gen="media/cmp_long192_2_gen.mp4" data-source="media/cmp_long192_2_source.mp4" data-path="paths/long192_2.js">Example 2</button>
+            <button type="button" aria-pressed="false" data-gen="media/cmp_long192_3_gen.mp4" data-source="media/cmp_long192_3_source.mp4" data-path="paths/long192_3.js">Example 3</button>
+          </div>
+          <div class="long-top">
+            <div class="cmp-src"><p class="cmp-label">Source video</p><video class="long-source" src="media/cmp_long192_1_source.mp4" autoplay muted loop playsinline preload="metadata"></video></div>
+            <div class="path-grid long-source-path" style="--cols:1" data-paths="paths/long192_1.js" role="img"
+              aria-label="Camera path of the source video, growing with the video.">
+            <figure class="path-cell" data-series="source"><canvas></canvas><figcaption style="--c:var(--path-source)">Source camera path</figcaption></figure>
+            </div>
+          </div>
+          <div class="cmp-names" aria-hidden="true"><span class="ours" style="--c:var(--path-ours)">LTA</span><span style="--c:var(--path-xfactor-recon)">XFactor</span><span style="--c:var(--path-xfactor-compose)">XFactor+Compose</span><span style="--c:var(--path-adaworld)">AdaWorld</span><span style="--c:var(--path-olaf)">Olaf-World</span></div>
+          <div class="cmp-strip"><video class="long-gen" src="media/cmp_long192_1_gen.mp4" autoplay muted loop playsinline preload="metadata"></video><div class="cmp-cells" aria-hidden="true"><i class="ours"></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="cmp-bar" data-frames="192"><div class="cmp-track" aria-hidden="true"><span class="cmp-beyond"></span><span class="cmp-tick"></span><span class="cmp-fill"></span></div><div class="cmp-meta"><button type="button" class="cmp-play">&#10074;&#10074; Pause</button><span class="cmp-horizon">Training horizon (64 frames)</span><span class="cmp-out">Beyond training horizon</span><span class="cmp-count" aria-hidden="true">Frame 1 / 192</span></div></div>
+          <div class="path-grid" style="--cols:5" data-paths="paths/long192_1.js" role="img"
+            aria-label="Camera path of each generated video, drawn under its column and growing with the video. The faint grey line is the source camera path.">
+            <figure class="path-cell ours" data-series="ours"><canvas></canvas><figcaption style="--c:var(--path-ours)">LTA (ours)</figcaption></figure>
+            <figure class="path-cell" data-series="xfactor_recon"><canvas></canvas><figcaption style="--c:var(--path-xfactor-recon)">XFactor</figcaption></figure>
+            <figure class="path-cell" data-series="xfactor_compose"><canvas></canvas><figcaption style="--c:var(--path-xfactor-compose)">XFactor+Compose</figcaption></figure>
+            <figure class="path-cell" data-series="adaworld"><canvas></canvas><figcaption style="--c:var(--path-adaworld)">AdaWorld</figcaption></figure>
+            <figure class="path-cell" data-series="olaf"><canvas></canvas><figcaption style="--c:var(--path-olaf)">Olaf-World</figcaption></figure>
+          </div>
+          <div class="example-tabs" role="group" aria-label="Video length">
+            <button type="button" aria-pressed="true" data-length="long">192 frames</button>
+            <button type="button" aria-pressed="false" data-length="short">64 frames</button>
+          </div>
+        </figure>
+        <p class="figure-caption"><strong>Video 1:</strong> Top: the source video and its camera path. Middle: five models, 192 frames with 13 context views; the bar marks the 64-frame training horizon.
+          Bottom: the camera path of each generated video, growing with the video
+          and drawn over the source path in grey, with the position and rotation error of the whole path.</p>
+        </div>
+        <div data-length-panel="short" hidden>
+        <figure class="video-card long-rows" data-long-rows>
+          <div class="example-tabs tabs-top" role="group" aria-label="Examples">
+            <button type="button" aria-pressed="true" data-gen="media/cmp_transfer64_1_gen.mp4" data-source="media/cmp_transfer64_1_source.mp4" data-path="paths/transfer64_1.js">Example 1</button>
+            <button type="button" aria-pressed="false" data-gen="media/cmp_transfer64_2_gen.mp4" data-source="media/cmp_transfer64_2_source.mp4" data-path="paths/transfer64_2.js">Example 2</button>
+            <button type="button" aria-pressed="false" data-gen="media/cmp_transfer64_3_gen.mp4" data-source="media/cmp_transfer64_3_source.mp4" data-path="paths/transfer64_3.js">Example 3</button>
+          </div>
+          <div class="long-top">
+            <div class="cmp-src"><p class="cmp-label">Source video</p><video class="long-source" src="media/cmp_transfer64_1_source.mp4" muted loop playsinline preload="metadata"></video></div>
+            <div class="path-grid long-source-path" style="--cols:1" data-paths="paths/transfer64_1.js" role="img"
+              aria-label="Camera path of the source video, growing with the video.">
+            <figure class="path-cell" data-series="source"><canvas></canvas><figcaption style="--c:var(--path-source)">Source camera path</figcaption></figure>
+            </div>
+          </div>
+          <div class="cmp-names" aria-hidden="true"><span class="ours" style="--c:var(--path-ours)">LTA</span><span style="--c:var(--path-xfactor-recon)">XFactor</span><span style="--c:var(--path-xfactor-compose)">XFactor+Compose</span><span style="--c:var(--path-adaworld)">AdaWorld</span><span style="--c:var(--path-olaf)">Olaf-World</span></div>
+          <div class="cmp-strip"><video class="long-gen" src="media/cmp_transfer64_1_gen.mp4" muted loop playsinline preload="metadata"></video><div class="cmp-cells" aria-hidden="true"><i class="ours"></i><i></i><i></i><i></i><i></i></div></div>
+          <div class="cmp-bar" data-frames="64"><div class="cmp-track" aria-hidden="true"><span class="cmp-fill"></span></div><div class="cmp-meta"><button type="button" class="cmp-play">&#10074;&#10074; Pause</button><span class="cmp-count" aria-hidden="true">Frame 1 / 64</span></div></div>
+          <div class="path-grid" style="--cols:5" data-paths="paths/transfer64_1.js" role="img"
+            aria-label="Camera path of each generated video, drawn under its column and growing with the video. The faint grey line is the source camera path.">
+            <figure class="path-cell ours" data-series="ours"><canvas></canvas><figcaption style="--c:var(--path-ours)">LTA (ours)</figcaption></figure>
+            <figure class="path-cell" data-series="xfactor_recon"><canvas></canvas><figcaption style="--c:var(--path-xfactor-recon)">XFactor</figcaption></figure>
+            <figure class="path-cell" data-series="xfactor_compose"><canvas></canvas><figcaption style="--c:var(--path-xfactor-compose)">XFactor+Compose</figcaption></figure>
+            <figure class="path-cell" data-series="adaworld"><canvas></canvas><figcaption style="--c:var(--path-adaworld)">AdaWorld</figcaption></figure>
+            <figure class="path-cell" data-series="olaf"><canvas></canvas><figcaption style="--c:var(--path-olaf)">Olaf-World</figcaption></figure>
+          </div>
+          <div class="example-tabs" role="group" aria-label="Video length">
+            <button type="button" aria-pressed="false" data-length="long">192 frames</button>
+            <button type="button" aria-pressed="true" data-length="short">64 frames</button>
+          </div>
+        </figure>
+        <p class="figure-caption"><strong>Video 1:</strong> Top: the source video and its camera path. Middle: five models, 64 frames (the training horizon) with 13 context views.
+          Bottom: the camera path of each generated video, growing with the video
+          and drawn over the source path in grey, with the position and rotation error of the whole path.</p>
+        </div>
+      </div>
+      <div class="q">
+        <h3>Does camera motion transfer hold beyond the training horizon?</h3>
+        <p>192 frames from 13 context views, three times the training horizon; mean over three 64-frame windows, poses from
+          VGGT. LTA keeps most of its accuracy and quality in the later windows, where the vector baselines drop.</p>
+        <div class="table-wrap"><table class="results"><thead><tr><th rowspan="2" class="model">Model</th><th colspan="3">RRA &uarr;</th><th colspan="3">RTA &uarr;</th><th colspan="3">AUC &uarr;</th><th rowspan="2" colspan="1">FVD &darr;</th></tr><tr><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th></tr></thead><tbody><tr><th scope="row">XFactor</th><td>50.25</td><td>71.32</td><td>80.43</td><td>35.82</td><td>61.56</td><td>73.07</td><td>9.71</td><td>25.65</td><td>37.28</td><td>822.89</td></tr><tr><th scope="row">XFactor+Compose</th><td>54.01</td><td>73.75</td><td>81.83</td><td>37.98</td><td>63.75</td><td>74.64</td><td>11.01</td><td>28.00</td><td>39.80</td><td>787.63</td></tr><tr><th scope="row">AdaWorld</th><td>23.44</td><td>44.33</td><td>58.25</td><td>6.90</td><td>19.10</td><td>31.84</td><td>0.64</td><td>3.24</td><td>7.22</td><td>1,687.00</td></tr><tr><th scope="row">Olaf-World</th><td>25.77</td><td>48.09</td><td>62.55</td><td>10.08</td><td>27.54</td><td>42.94</td><td>1.08</td><td>5.26</td><td>11.17</td><td>1,840.17</td></tr><tr class="ours"><th scope="row">LTA (ours)</th><td><b>58.16</b></td><td><b>77.94</b></td><td><b>86.10</b></td><td><b>44.20</b></td><td><b>73.07</b></td><td><b>83.60</b></td><td><b>13.39</b></td><td><b>32.87</b></td><td><b>46.07</b></td><td><b>699.72</b></td></tr></tbody></table></div>
+        <figure class="paper-fig native wide"><img src="figures/long_native_dark.webp" width="2200" height="880" alt="RRA, RTA, AUC and FVD in three 64-frame windows for five models" loading="lazy" decoding="async"><figcaption>RRA, RTA and AUC at 30&deg; and FVD in three 64-frame windows. All models are trained on 64 frames.</figcaption></figure>
+      </div>
+      <div class="q">
+        <h3>Against SE(3) camera poses from VGGT-&Omega; and E-RayZer</h3>
+        <p>192 frames from 13 context views; mean over three 64-frame windows, poses from VGGT. VGGT-&Omega; and E-RayZer are
+          minWM + PRoPE given SE(3) camera poses from each; LTA uses no camera poses. Poses are scored with VGGT, the same model family as VGGT-&Omega;, so this comparison may favour the VGGT-&Omega; row.</p>
+        <div class="table-wrap"><table class="results"><thead><tr><th rowspan="2" class="model">Model</th><th colspan="3">RRA &uarr;</th><th colspan="3">RTA &uarr;</th><th colspan="3">AUC &uarr;</th></tr><tr><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th></tr></thead><tbody><tr><th scope="row">VGGT-Ω</th><td><b>45.50</b></td><td><b>61.91</b></td><td><b>70.88</b></td><td>24.80</td><td>44.16</td><td>56.33</td><td><b>8.11</b></td><td><b>18.80</b></td><td>26.88</td></tr><tr><th scope="row">E-RayZer</th><td>39.86</td><td>57.11</td><td>67.31</td><td>19.52</td><td>39.02</td><td>52.35</td><td>5.64</td><td>14.56</td><td>22.19</td></tr><tr class="ours"><th scope="row">LTA (ours)</th><td>42.66</td><td>60.88</td><td>70.30</td><td><b>25.39</b></td><td><b>46.27</b></td><td><b>58.80</b></td><td>7.22</td><td>18.43</td><td><b>27.16</b></td></tr></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="matrix">
+    <div class="wrap">
+      <h2 class="section-title">Video-to-video camera motion transfer</h2>
+      <div class="section-text"><p>Each row carries the camera motion of the source video on the left into six target
+        scenes. Switch between real scenes and game scenes from <a href="https://huggingface.co/datasets/CSU-JPG/MIND">MIND</a>
+        (MIT license), unseen in training. 128 frames, twice the training
+        horizon.</p></div>
+      <div class="seg-row"><div class="seg" role="tablist" aria-label="Target scenes"><button type="button" role="tab" aria-selected="true" data-set="real">Real scenes</button><button type="button" role="tab" aria-selected="false" data-set="game">Game scenes</button></div></div>
+      <div class="tg-scroll"><div class="tg" id="tgrid"><div class="tg-head"><span class="tg-src">Source video</span><span class="tg-gap" aria-hidden="true"></span><span data-real="Brick plaza" data-game="Cabin">Brick plaza</span><span data-real="Lounge" data-game="Cyberpunk">Lounge</span><span data-real="Living room" data-game="Future street">Living room</span><span data-real="Brick house" data-game="Forest village">Brick house</span><span data-real="Garden pond" data-game="Courtyard">Garden pond</span><span data-real="Car" data-game="Graffiti alley">Car</span></div><div class="tg-rowwrap"><video class="tg-row" muted loop playsinline preload="none" poster="media/tgrid_real_r0.jpg" data-src="media/tgrid_real_r0.mp4" data-real="media/tgrid_real_r0.mp4" data-game="media/tgrid_game_r0.mp4" data-real-poster="media/tgrid_real_r0.jpg" data-game-poster="media/tgrid_game_r0.jpg" aria-label="Source video 1 (DL3DV) and LTA in six target scenes"></video><span class="tg-arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="tg-rowwrap"><video class="tg-row" muted loop playsinline preload="none" poster="media/tgrid_real_r1.jpg" data-src="media/tgrid_real_r1.mp4" data-real="media/tgrid_real_r1.mp4" data-game="media/tgrid_game_r1.mp4" data-real-poster="media/tgrid_real_r1.jpg" data-game-poster="media/tgrid_game_r1.jpg" aria-label="Source video 2 (DL3DV) and LTA in six target scenes"></video><span class="tg-arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="tg-rowwrap"><video class="tg-row" muted loop playsinline preload="none" poster="media/tgrid_real_r2.jpg" data-src="media/tgrid_real_r2.mp4" data-real="media/tgrid_real_r2.mp4" data-game="media/tgrid_game_r2.mp4" data-real-poster="media/tgrid_real_r2.jpg" data-game-poster="media/tgrid_game_r2.jpg" aria-label="Source video 3 (DL3DV) and LTA in six target scenes"></video><span class="tg-arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="tg-rowwrap"><video class="tg-row" muted loop playsinline preload="none" poster="media/tgrid_real_r3.jpg" data-src="media/tgrid_real_r3.mp4" data-real="media/tgrid_real_r3.mp4" data-game="media/tgrid_game_r3.mp4" data-real-poster="media/tgrid_real_r3.jpg" data-game-poster="media/tgrid_game_r3.jpg" aria-label="Source video 4 (ADVIO walk) and LTA in six target scenes"></video><span class="tg-arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="tg-rowwrap"><video class="tg-row" muted loop playsinline preload="none" poster="media/tgrid_real_r4.jpg" data-src="media/tgrid_real_r4.mp4" data-real="media/tgrid_real_r4.mp4" data-game="media/tgrid_game_r4.mp4" data-real-poster="media/tgrid_real_r4.jpg" data-game-poster="media/tgrid_game_r4.jpg" aria-label="Source video 5 (Phone video) and LTA in six target scenes"></video><span class="tg-arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="tg-rowwrap"><video class="tg-row" muted loop playsinline preload="none" poster="media/tgrid_real_r5.jpg" data-src="media/tgrid_real_r5.mp4" data-real="media/tgrid_real_r5.mp4" data-game="media/tgrid_game_r5.mp4" data-real-poster="media/tgrid_real_r5.jpg" data-game-poster="media/tgrid_game_r5.jpg" aria-label="Source video 6 (CO3Dv2) and LTA in six target scenes"></video><span class="tg-arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div></div></div>
+      <div class="clock" data-clock="matrix"><button type="button" class="ctl" data-play aria-pressed="false">Pause</button><input type="range" min="0" max="1000" value="0" data-scrub aria-label="Seek every video in this view"><span class="fno" data-fno>frame 1 / 128</span></div>
+    </div>
+  </section>
+
+  <section class="band gallery-sec" id="handheld">
+    <div class="wrap">
+      <h2 class="section-title">Handheld phone videos</h2>
+      <div class="section-text"><p>Phone videos that we recorded ourselves, and handheld walks from the <a href="https://github.com/AaltoVision/ADVIO">ADVIO</a> dataset (CC BY-NC 4.0 license). 128 frames, twice the training horizon.</p></div>
+      <div class="tracks"><div class="track fit" style="--cols:2" data-track="handheld" data-frames="128"><article class="card"><div class="pair"><video muted loop playsinline preload="none" poster="media/pair_phone1.jpg" data-src="media/pair_phone1.mp4" data-frames="128" aria-label="Source video and LTA, Corridor (phone) &rarr; caf&eacute;"></video><span class="arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="cap-row"><span>Source video</span><span class="o">LTA</span></div><h3>Corridor (phone) &rarr; caf&eacute;</h3><p>Phone video as the source</p><p class="credit">Phone video recorded by the authors</p></article><article class="card"><div class="pair"><video muted loop playsinline preload="none" poster="media/pair_phone2.jpg" data-src="media/pair_phone2.mp4" data-frames="128" aria-label="Source video and LTA, ADVIO walk &rarr; room (phone)"></video><span class="arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="cap-row"><span>Source video</span><span class="o">LTA</span></div><h3>ADVIO walk &rarr; room (phone)</h3><p>Phone video as the target scene</p><p class="credit">ADVIO walk (Cort&eacute;s et al., ECCV 2018), used under <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a>. Target: phone video recorded by the authors</p></article><article class="card"><div class="pair"><video muted loop playsinline preload="none" poster="media/pair_phone3.jpg" data-src="media/pair_phone3.mp4" data-frames="128" aria-label="Source video and LTA, Room (phone) &rarr; bedroom"></video><span class="arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="cap-row"><span>Source video</span><span class="o">LTA</span></div><h3>Room (phone) &rarr; bedroom</h3><p>Phone video as the source</p><p class="credit">Phone video recorded by the authors</p></article><article class="card"><div class="pair"><video muted loop playsinline preload="none" poster="media/pair_phone4.jpg" data-src="media/pair_phone4.mp4" data-frames="128" aria-label="Source video and LTA, ADVIO corridor &rarr; room"></video><span class="arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="cap-row"><span>Source video</span><span class="o">LTA</span></div><h3>ADVIO corridor &rarr; room</h3><p>Handheld walk as the source</p><p class="credit">ADVIO walk (Cort&eacute;s et al., ECCV 2018), used under <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener">CC BY-NC 4.0</a></p></article></div></div>
+      <div class="clock" data-clock="handheld"><button type="button" class="ctl" data-play aria-pressed="false">Pause</button><input type="range" min="0" max="1000" value="0" data-scrub aria-label="Seek every video in this view"><span class="fno" data-fno>frame 1 / 128</span></div>
+    </div>
+  </section>
+
+  <section class="band gallery-sec" id="moving">
+    <div class="wrap">
+      <h2 class="section-title">Moving content</h2>
+      <div class="section-text"><p>Moving flames in the target keep moving; moving content in the source does not carry over, only its camera motion. 64 frames.</p></div>
+      <div class="tracks"><div class="track fit" style="--cols:3" data-track="moving" data-frames="64"><article class="card"><div class="pair"><video muted loop playsinline preload="none" poster="media/pair_moving1.jpg" data-src="media/pair_moving1.mp4" data-frames="64" aria-label="Source video and LTA, Moving target"></video><span class="arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="cap-row"><span>Source video</span><span class="o">LTA</span></div><h3>Moving target</h3><p>The fireplace flames keep moving while the camera follows the source.</p></article><article class="card"><div class="pair"><video muted loop playsinline preload="none" poster="media/pair_moving2.jpg" data-src="media/pair_moving2.mp4" data-frames="64" aria-label="Source video and LTA, Moving source"></video><span class="arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="cap-row"><span>Source video</span><span class="o">LTA</span></div><h3>Moving source</h3><p>The roles are swapped; only the camera motion of the fireplace video carries over.</p></article><article class="card"><div class="pair"><video muted loop playsinline preload="none" poster="media/pair_moving3.jpg" data-src="media/pair_moving3.mp4" data-frames="64" aria-label="Source video and LTA, Moving source and target"></video><span class="arrow"><svg viewBox="0 0 26 14" aria-hidden="true"><path d="M1 7 H21" stroke="currentColor" stroke-width="2" fill="none"/><path d="M16 2 L23 7 L16 12" fill="none" stroke="currentColor" stroke-width="2"/></svg></span></div><div class="cap-row"><span>Source video</span><span class="o">LTA</span></div><h3>Moving source and target</h3><p>The flames keep moving, and the carriage of the source does not appear.</p></article></div></div>
+      <div class="clock" data-clock="moving"><button type="button" class="ctl" data-play aria-pressed="false">Pause</button><input type="range" min="0" max="1000" value="0" data-scrub aria-label="Seek every video in this view"><span class="fno" data-fno>frame 1 / 64</span></div>
+    </div>
+  </section>
+
+  <section class="band" id="nvs">
+    <div class="wrap">
+      <h2 class="section-title">Novel view synthesis</h2>
+      <div class="q">
+        <h3>Five context views, as in training</h3>
+        <p>Pose probing, pose transfer and FID with the five context views used in training, averaged over four datasets.</p>
+        <div class="table-wrap"><table class="results"><thead><tr><th rowspan="2" class="model">Model</th><th colspan="3">Pose probe: RRA &uarr;</th><th colspan="3">RTA &uarr;</th><th colspan="3">AUC &uarr;</th><th colspan="3">Pose transfer: RRA &uarr;</th><th colspan="3">RTA &uarr;</th><th colspan="3">AUC &uarr;</th><th rowspan="2" colspan="1">FID &darr;</th></tr><tr><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th><th colspan="1">10&deg;</th><th colspan="1">20&deg;</th><th colspan="1">30&deg;</th></tr></thead><tbody><tr><th scope="row">XFactor</th><td>92.09</td><td>97.15</td><td>98.25</td><td>76.60</td><td>89.11</td><td>92.92</td><td>44.85</td><td>64.16</td><td>73.04</td><td>88.62</td><td>95.46</td><td>97.25</td><td>52.48</td><td>75.65</td><td>84.51</td><td>25.07</td><td>45.45</td><td>57.02</td><td><b>6.22</b></td></tr><tr><th scope="row">XFactor+Compose</th><td>93.05</td><td>97.05</td><td>98.11</td><td>76.27</td><td>88.60</td><td>92.56</td><td>46.05</td><td>64.72</td><td>73.29</td><td>87.79</td><td>94.98</td><td>96.95</td><td>50.38</td><td>74.94</td><td>84.04</td><td>22.74</td><td>43.62</td><td>55.60</td><td>6.80</td></tr><tr class="ours"><th scope="row">LTA (ours)</th><td><b>94.78</b></td><td><b>98.00</b></td><td><b>98.67</b></td><td><b>81.15</b></td><td><b>90.77</b></td><td><b>93.90</b></td><td><b>52.93</b></td><td><b>69.86</b></td><td><b>77.34</b></td><td><b>89.19</b></td><td><b>95.69</b></td><td><b>97.38</b></td><td><b>54.06</b></td><td><b>77.08</b></td><td><b>85.79</b></td><td><b>25.90</b></td><td><b>46.68</b></td><td><b>58.29</b></td><td>6.75</td></tr></tbody></table></div>
+      </div>
+      <div class="q">
+        <h3>More context views than in training</h3>
+        <p>Pose transfer as the number of context views grows from 1 to 31, on a separate set of evaluation pairs.</p>
+        <figure class="paper-fig native wide"><img src="figures/ood_native_dark.webp" width="2200" height="800" alt="RRA, RTA and AUC at 30 degrees against the number of context views for LTA, XFactor and XFactor+Compose" loading="lazy" decoding="async"><figcaption>NVS pose transfer with 1&ndash;31 context views. The dashed line marks the five views used in training.</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  
+
+  <footer class="foot"><div class="wrap"><p class="mark">LTA</p>
+    <p>Research supported by the NVIDIA Academic Grant Program using NVIDIA H100 GPUs.</p>
+    <p>We referred to the <a href="https://wilcoxsonm21.github.io/mirror/" target="_blank" rel="noopener">Mirror</a>, <a href="https://runjiali-rl.github.io/onlyact/" target="_blank" rel="noopener">OnlyAct</a>, <a href="https://showlab.github.io/o2laf/" target="_blank" rel="noopener">O2LaF</a> and <a href="https://nerfies.github.io/" target="_blank" rel="noopener">Nerfies</a> project pages in making this page, and we thank their authors for sharing them.</p>
+    <p><a href="#top">Back to top</a></p></div></footer>
+
+<script>
+    document.querySelectorAll('.video-card video').forEach(function (video) {
+      if (video.dataset.rate) {
+        video.defaultPlaybackRate = video.playbackRate = Number(video.dataset.rate);
+        video.addEventListener('loadeddata', function () { video.playbackRate = Number(video.dataset.rate); });
+      }
+      video.title = 'Click to pause or play';
+      video.addEventListener('click', function () { if (video.dataset.seeking) { delete video.dataset.seeking; return; } if (video.paused) { video.play(); } else { video.pause(); } });
+    });
+
+    document.querySelectorAll('[data-examples]').forEach(function (card) {
+      var video = card.querySelector('video');
+      var buttons = card.querySelectorAll('[data-src]');
+      buttons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b === button)); });
+          video.src = button.dataset.src;
+          var grid = card.querySelector('.path-grid');
+          if (grid && button.dataset.path) { grid.dataset.paths = button.dataset.path; loadPaths(grid); }
+          video.play().catch(function () {});
+        });
+      });
+    });
+
+    document.querySelectorAll('[data-keygrid]').forEach(function (card) {
+      var video = card.querySelector('video');
+      var clips = JSON.parse(card.querySelector('script[type="application/json"]').textContent);
+      var rows = card.querySelectorAll('[data-axis]');
+      rows.forEach(function (row) {
+        row.querySelectorAll('button').forEach(function (button) {
+          button.addEventListener('click', function () {
+            row.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', String(b === button)); });
+            var key = Array.prototype.map.call(rows, function (r) { return r.querySelector('[aria-pressed="true"]').dataset.v; }).join('|');
+            video.src = clips[key];
+            var line = card.querySelector('[data-desc-line]');
+            if (line && button.dataset.desc) { line.textContent = button.dataset.desc; }
+            video.play().catch(function () {});
+          });
+        });
+      });
+    });
+
+    function cameraIndex(data, time) {
+      var frame = Math.floor((time - (data.lead || 0)) * data.fps) + 1, index = 0;
+      data.frames.forEach(function (f, i) { if (f <= frame) { index = i; } });
+      return index;
+    }
+
+    function sizePanels(grid) {
+      var data = grid.pathData, ratio = window.devicePixelRatio || 1;
+      if (!data) { return; }
+      var b = data.bounds, aspect = Math.min(1.1, Math.max(0.5, (b[3] - b[1]) / (b[2] - b[0])));
+      grid.querySelectorAll('canvas').forEach(function (canvas) {
+        var width = canvas.parentElement.clientWidth;
+        canvas.style.height = Math.round(width * aspect) + 'px';
+        canvas.width = Math.round(width * ratio);
+        canvas.height = Math.round(width * aspect * ratio);
+      });
+    }
+
+    function drawFrustum(ctx, f, point, colour, width, fill) {
+      ctx.lineWidth = width; ctx.strokeStyle = colour;
+      ctx.beginPath();
+      for (var k = 1; k <= 4; k++) { ctx.moveTo.apply(ctx, point(f[0])); ctx.lineTo.apply(ctx, point(f[k])); }
+      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo.apply(ctx, point(f[1]));
+      for (k = 2; k <= 4; k++) { ctx.lineTo.apply(ctx, point(f[k])); }
+      ctx.closePath();
+      ctx.globalAlpha = fill; ctx.fillStyle = colour; ctx.fill();
+      ctx.globalAlpha = 1; ctx.stroke();
+    }
+
+    function drawPanel(canvas, data, key, index) {
+      var ctx = canvas.getContext('2d'), w = canvas.width, h = canvas.height;
+      var ratio = window.devicePixelRatio || 1, b = data.bounds;
+      var scale = Math.min(w / (b[2] - b[0]), h / (b[3] - b[1]));
+      var ox = (w - scale * (b[2] - b[0])) / 2, oy = (h - scale * (b[3] - b[1])) / 2;
+      var point = function (p) { return [ox + (p[0] - b[0]) * scale, h - oy - (p[1] - b[1]) * scale]; };
+      var line = function (frustums, last, colour, width, alpha) {
+        ctx.globalAlpha = alpha; ctx.strokeStyle = colour; ctx.lineWidth = width; ctx.lineJoin = 'round';
+        ctx.beginPath(); ctx.moveTo.apply(ctx, point(frustums[0][0]));
+        for (var i = 1; i <= last; i++) { ctx.lineTo.apply(ctx, point(frustums[i][0])); }
+        ctx.stroke(); ctx.globalAlpha = 1;
+      };
+      ctx.clearRect(0, 0, w, h);
+      var gt = data.series.source.frustums, series = data.series[key], colour = PATH_COLOURS[key];
+      line(gt, gt.length - 1, PATH_COLOURS.source, 1.4 * ratio, 0.28);
+      line(series.frustums, index, colour, 1.8 * ratio, 1);
+      series.keep.forEach(function (i) {
+        if (i < index) { drawFrustum(ctx, series.frustums[i], point, colour, 1 * ratio, 0.12); }
+      });
+      drawFrustum(ctx, series.frustums[index], point, colour, 2.2 * ratio, 0.35);
+    }
+
+    function showErrors(grid) {
+      grid.querySelectorAll('[data-series]').forEach(function (cell) {
+        var error = grid.pathData.series[cell.dataset.series].error, text = cell.querySelector('.errors');
+        if (!text) { text = document.createElement('p'); text.className = 'errors'; cell.appendChild(text); }
+        text.innerHTML = error ? 'Position error ' + error[0].toFixed(2) + '<br>Rotation error ' + Math.round(error[1]) + '&deg;' : 'Reference';
+      });
+    }
+
+    function drawPaths(grid, force) {
+      var data = grid.pathData;
+      if (!data) { return; }
+      var index = cameraIndex(data, grid.video.currentTime);
+      if (index === grid.shown && !force) { return; }
+      grid.shown = index;
+      grid.querySelectorAll('[data-series]').forEach(function (cell) {
+        drawPanel(cell.querySelector('canvas'), data, cell.dataset.series, index);
+      });
+    }
+
+    function loadPaths(grid) {
+      var url = grid.dataset.paths, name = url.split('/').pop().split('?')[0].replace(/\.js$/, '');
+      var show = function () {
+        if (grid.dataset.paths !== url || !(window.PATH_DATA || {})[name]) { return; }
+        grid.pathData = window.PATH_DATA[name]; showErrors(grid); sizePanels(grid); drawPaths(grid, true);
+      };
+      if ((window.PATH_DATA || {})[name]) { show(); return; }
+      var script = document.createElement('script');
+      script.src = url;
+      script.onload = show;
+      document.head.appendChild(script);
+    }
+
+    var PATH_COLOURS = {};
+    function pathColours() {
+      var style = getComputedStyle(document.documentElement);
+      ['source', 'ours', 'xfactor_recon', 'xfactor_local', 'xfactor_compose', 'adaworld', 'olaf'].forEach(function (key) {
+        PATH_COLOURS[key] = style.getPropertyValue('--path-' + key.replace('_', '-')).trim() || '#888888';
+      });
+    }
+    pathColours();
+    var pathGrids = Array.prototype.slice.call(document.querySelectorAll('.path-grid'));
+    pathGrids.forEach(function (grid) {
+      grid.video = grid.closest('.video-card').querySelector('video');
+      loadPaths(grid);
+    });
+    window.addEventListener('resize', function () {
+      pathGrids.forEach(function (grid) { sizePanels(grid); drawPaths(grid, true); });
+    });
+    (function tick() {
+      pathGrids.forEach(function (grid) { drawPaths(grid, false); });
+      window.requestAnimationFrame(tick);
+    })();
+  </script>
+  <script>
+    document.querySelectorAll('[data-long-rows]').forEach(function (card) {
+      var gen = card.querySelector('video.long-gen'), src = card.querySelector('video.long-source');
+      var grids = card.querySelectorAll('.path-grid');
+      grids.forEach(function (grid) { grid.video = gen; });
+      src.addEventListener('click', function () { if (src.paused) { gen.pause(); } else { gen.play().catch(function () {}); } });
+      (function follow() {
+        if (gen.paused !== src.paused) { if (gen.paused) { src.pause(); } else { src.play().catch(function () {}); } }
+        if (src.readyState >= 1 && !src.seeking && Math.abs(src.currentTime - gen.currentTime) > 0.1) { src.currentTime = gen.currentTime; }
+        window.requestAnimationFrame(follow);
+      })();
+      var buttons = card.querySelectorAll('[data-gen]');
+      buttons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b === button)); });
+          gen.src = button.dataset.gen; src.src = button.dataset.source;
+          grids.forEach(function (grid) { grid.dataset.paths = button.dataset.path; loadPaths(grid); });
+          gen.play().catch(function () {}); src.play().catch(function () {});
+        });
+      });
+    });
+  </script>
+  <script>
+    (function () {
+      var buttons = document.querySelectorAll('[data-length]');
+      buttons.forEach(function (button) {
+        button.addEventListener('click', function () {
+          buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.length === button.dataset.length)); });
+          document.querySelectorAll('[data-length-panel]').forEach(function (panel) {
+            var shown = panel.dataset.lengthPanel === button.dataset.length;
+            panel.hidden = !shown;
+            panel.querySelectorAll('video').forEach(function (video) {
+              if (shown) { video.play().catch(function () {}); } else { video.pause(); }
+            });
+            if (shown) { panel.querySelectorAll('.path-grid').forEach(function (grid) { sizePanels(grid); drawPaths(grid, true); }); }
+          });
+        });
+      });
+    })();
+  </script>
+  <script>
+    (function () {
+      function clipName(video) { return (video.getAttribute('src') || '').split('/').pop(); }
+      function bar(video) {
+        var name = clipName(video);
+        if (!video.videoWidth || !video.duration || /^keyboard_sim_/.test(name)) { return null; }
+        var w = video.videoWidth, h = video.videoHeight, hold = /^keyboard_/.test(name) ? 0 : 1;
+        return { top: (h - 60) / h, x0: 16 / w, x1: (w - 16) / w, hold: Math.min(hold, video.duration / 4) };
+      }
+      function timeAt(video, event, anyHeight) {
+        var b = bar(video);
+        if (!b) { return null; }
+        var r = video.getBoundingClientRect();
+        var fx = (event.clientX - r.left) / r.width, fy = (event.clientY - r.top) / r.height;
+        if (!anyHeight && (fy < b.top || fx < b.x0 - 0.02 || fx > b.x1 + 0.02)) { return null; }
+        var f = Math.min(1, Math.max(0, (fx - b.x0) / (b.x1 - b.x0)));
+        return b.hold + f * (video.duration - 2 * b.hold);
+      }
+      var knobs = [];
+      function addButton(video) {
+        var wrap = document.createElement('div');
+        wrap.className = 'video-wrap' + (video.classList.contains('small') ? ' small' : '') + (video.classList.contains('narrow') ? ' narrow' : '');
+        video.parentNode.insertBefore(wrap, video);
+        wrap.appendChild(video);
+        var button = document.createElement('button');
+        button.type = 'button'; button.className = 'pause-button';
+        wrap.appendChild(button);
+        var knob = document.createElement('span');
+        knob.className = 'seek-knob';
+        wrap.appendChild(knob);
+        var entry = { video: video, knob: knob, mediaTime: null };
+        knobs.push(entry);
+        if (video.requestVideoFrameCallback) {
+          var onFrame = function (now, meta) { entry.mediaTime = meta.mediaTime; video.requestVideoFrameCallback(onFrame); };
+          video.requestVideoFrameCallback(onFrame);
+          video.addEventListener('emptied', function () { entry.mediaTime = null; });
+        }
+        function place() {
+          if (!video.videoWidth) { return; }
+          var w = video.videoWidth, h = video.videoHeight, name = clipName(video);
+          button.hidden = /^keyboard_sim_/.test(name);
+          button.style.left = (100 * 16 / w) + '%';
+          button.style.top = (100 * (h - 24) / h) + '%';
+        }
+        function label() { button.textContent = video.paused ? '▶ Play' : '❚❚ Pause'; }
+        button.addEventListener('click', function () { if (video.paused) { video.play().catch(function () {}); } else { video.pause(); } });
+        ['play', 'pause'].forEach(function (type) { video.addEventListener(type, label); });
+        video.addEventListener('loadedmetadata', place);
+        label(); place();
+      }
+      document.querySelectorAll('.video-card video').forEach(function (video) {
+        if (video.classList.contains('long-source') || video.classList.contains('long-gen')) { return; }
+        addButton(video);
+        var dragging = false;
+        if (!/^keyboard_sim_/.test(clipName(video))) { video.title = 'Click to pause or play; click or drag the frame bar to move to a frame'; }
+        video.addEventListener('pointerdown', function (event) {
+          delete video.dataset.seeking;
+          var t = timeAt(video, event, false);
+          if (t === null) { return; }
+          dragging = true; video.dataset.seeking = '1';
+          if (video.setPointerCapture) { video.setPointerCapture(event.pointerId); }
+          video.currentTime = t; event.preventDefault();
+        });
+        video.addEventListener('pointermove', function (event) {
+          if (dragging) { var t = timeAt(video, event, true); if (t !== null) { video.currentTime = t; } return; }
+          var onBar = timeAt(video, event, false) !== null;
+          video.style.cursor = onBar ? 'ew-resize' : '';
+          video.parentNode.classList.toggle('hot', onBar);
+        });
+        video.addEventListener('pointerleave', function () { if (!dragging) { video.parentNode.classList.remove('hot'); } });
+        ['pointerup', 'pointercancel'].forEach(function (type) { video.addEventListener(type, function () { dragging = false; }); });
+      });
+      (function moveKnobs() {
+        knobs.forEach(function (k) {
+          var b = bar(k.video);
+          k.knob.hidden = !b;
+          if (!b) { return; }
+          var name = clipName(k.video), fps = /^keyboard_/.test(name) ? 16 : /^handheld_/.test(name) ? 30 : 12;
+          var total = Math.max(1, Math.round((k.video.duration - 2 * b.hold) * fps));
+          var t = (k.mediaTime !== null && !k.video.paused && !k.video.seeking) ? k.mediaTime : k.video.currentTime;
+          var n = t < b.hold ? 0 : Math.min(total, Math.floor((t - b.hold) * fps + 1e-3) + 1);
+          var f = n / total;
+          k.knob.style.left = (100 * (b.x0 + f * (b.x1 - b.x0))) + '%';
+          k.knob.style.top = (100 * (k.video.videoHeight - 45.5) / k.video.videoHeight) + '%';
+        });
+        window.requestAnimationFrame(moveKnobs);
+      })();
+    })();
+  </script>
+
+  <script src="site.js"></script>
+</body>
+</html>

@@ -1,5 +1,10 @@
 # LTA
 
+Official repository for "Self-Supervised Camera-Controllable World Models with Latent Transform Attention".
+
+[![Project Page](https://img.shields.io/badge/Project-Page-blue)](https://joon-stack.github.io/LTA/)
+[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Models-yellow)](https://huggingface.co/quiet-storm/LTA)
+
 Training code for LTA, a latent action model based on novel view synthesis (NVS), and the video world model built on it:
 
 - **Wan world model**: Wan2.1-T2V-1.3B ([minWM](https://github.com/shengshu-ai/minWM)) trained with the frozen NVS encoder's actions, applied as rotations inside attention.

@@ -1,7 +1,8 @@
 # LTA
 
-Official repository for "Self-Supervised Camera-Controllable World Models with Latent Transform Attention".
+Official repository for ["Self-Supervised Camera-Controllable World Models with Latent Transform Attention"](https://arxiv.org/abs/2612.15909).
 
+[![arXiv](https://img.shields.io/badge/arXiv-2612.15909-b31b1b)](https://arxiv.org/abs/2612.15909)
 [![Project Page](https://img.shields.io/badge/Project-Page-blue)](https://joon-stack.github.io/LTA/)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Models-yellow)](https://huggingface.co/quiet-storm/LTA)
 
@@ -12,7 +13,7 @@ Training code for LTA, a latent action model based on novel view synthesis (NVS)
 
 ## 🔥 News
 
-- [2026/12] Paper on [arXiv](https://arxiv.org/abs/XXXX.XXXXX) and [project page](https://joon-stack.github.io/LTA/).
+- [2026/12] Paper on [arXiv](https://arxiv.org/abs/2612.15909) and [project page](https://joon-stack.github.io/LTA/).
 - [2026/12] Training code and [checkpoints](https://huggingface.co/quiet-storm/LTA) released.
 
 ## ✨ Highlights
@@ -143,6 +144,17 @@ $PY -m wan_lta.native_pipeline runs/wan_lta_ctx13_dmd200 $COMMON --action-label-
   --ar-init-sft-export runs/wan_lta_ctx13/sft --ar-context13-mode full \
   --stages ar cd dmd --ar-first-block-context --ar-self-preview-metrics \
   --ar-steps 8000 --ar-preview-every 500 --cd-steps 2000 --cd-preview-every 500 --dmd-steps 200 --dmd-preview-every 50
+```
+
+## 📝 Citation
+
+```bibtex
+@article{jeong2026lta,
+  title={Self-Supervised Camera-Controllable World Models with Latent Transform Attention},
+  author={Jeong, Youngjoon and Ryu, Hyunwoo and Kim, Jinwoo and Mitchel, Thomas W. and Eijkelboom, Floor and Kim, Gihoon and Miyato, Takeru and Sitzmann, Vincent and Kim, Taesup},
+  journal={arXiv preprint arXiv:2612.15909},
+  year={2026}
+}
 ```
 
 ## 🙏 Acknowledgements

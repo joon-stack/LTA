@@ -148,100 +148,296 @@
   const keyBtns = $$('.key', pad), comboBtns = $$('.kp-combo', kb), sceneBtns = $$('.kp-scene', kb);
   const kpTabs = $$('[data-kpset]', kb), strips = $$('[data-kpstrip]', kb);
   const vKeys = $('#kp-keys'), vCombo = $('#kp-combo'), start = $('#kp-start');
-  const capKey = $('#kp-cap-key'), capName = $('#kp-cap-name');
-  // source video (12-07): the 4-frame primitive unit of the keys held now (one key: frames 0-4 of its simulator clip; keys
-  // held together: one rendered unit of their composed motion), looping; under it a small clip of each held key, in the
-  // written order (user: "키에 맞게 4키씩", "d, <-, f 비디오를 조그맣게")
-  const srcVids = $$('.kp-src-v', kb), minis = $$('.kp-mini', kb), miniVids = minis.map(m => $('video', m));
   const KEYMAP = { w: 'w', a: 'a', s: 's', d: 'd', r: 'r', f: 'f', q: 'q', e: 'e',
     arrowup: 'up', arrowdown: 'down', arrowleft: 'left', arrowright: 'right' };
   const TILE = { w: 0, s: 1, a: 2, d: 3, r: 4, f: 5, left: 6, right: 7, up: 8, down: 9, q: 10, e: 11 };
-  let kbSeen = false, scene = sceneBtns[0].dataset.scene, mode = 'key', cur = 'w', rate = 2, segs = [];   // 12-02: 2x by default (user)
-  const active = () => (mode === 'key' ? vKeys : vCombo);
-  const place = () => {
-    const [v, cols, rows, t] = mode === 'key' ? [vKeys, 4, 3, TILE[cur]] : [vCombo, 3, 3, Number(cur)];
-    v.style.width = `${cols * 100}%`; v.style.height = `${rows * 100}%`;
-    v.style.left = `${-(t % cols) * 100}%`; v.style.top = `${-Math.floor(t / cols) * 100}%`;
-  };
-  const show = () => {
-    const v = active(), other = v === vKeys ? vCombo : vKeys;
-    other.pause(); other.classList.remove('on');
-    place();
-    if (!kbSeen) return;
-    v.playbackRate = rate; v.defaultPlaybackRate = rate;
-    if (v.readyState >= 2) { v.currentTime = 0; v.classList.add('on'); play(v); return; }
-    v.addEventListener('loadeddata', () => { v.currentTime = 0; if (active() === v) { v.classList.add('on'); play(v); } }, { once: true });
+  // The diagram integrates the requested simulator motions. It never estimates poses
+  // from the output or projects the learned high-dimensional matrices into 3D.
+  const moves = { w:[2,.1], s:[2,-.1], a:[0,-.05], d:[0,.05], r:[1,-.05], f:[1,.05] };
+  const turns = { left:[1,-2.5], right:[1,2.5], up:[0,2.5], down:[0,-2.5], q:[2,-1.25], e:[2,1.25] };
+  const shift = (p, axis, dist) => p.map((x,i) => x + axis[i] * dist);
+  function advance({p, basis}, keys) {
+    basis = basis.slice();
+    for (const k of keys) {
+      if (moves[k]) {
+        const [j, d] = moves[k];
+        p = shift(p, basis[j], d);
+      } else {
+        const [j, degrees] = turns[k], a = degrees * Math.PI / 180;
+        const l = (j+1)%3, r = (j+2)%3, u = basis[l], v = basis[r];
+        basis[l] = u.map((x,i) => x*Math.cos(a) + v[i]*Math.sin(a));
+        basis[r] = v.map((x,i) => x*Math.cos(a) - u[i]*Math.sin(a));
+      }
+    }
+    return {p, basis};
+  }
+
+  const canvas = $('#kp-path'), ctx = canvas.getContext('2d');
+  const scrub = $('#kp-scrub'), toggle = $('#kp-play'), clips = $('#kp-clips');
+  const byKey = Object.fromEntries(keyBtns.map(b => [b.dataset.key, b]));
+  const glyph = k => $('b',byKey[k]).textContent;
+  // U_D names the D clip's action. U_t abbreviates U_{0,t} relative to the last context frame.
+  const framesPerPress = 4, fps = 16;
+  const matrix = k => '<i>U</i><sub>' + glyph(k) + '</sub>';
+  const accumulated = frame => '<i>U</i><sub>' + frame + '</sub>';
+  const keyName = k => byKey[k].getAttribute('aria-label');
+  let poses = [], steps = [], shown = -1;
+
+  function drawPath(step) {
+    if (!poses.length) return;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (!w || !h) return;
+    const ratio = Math.min(3, devicePixelRatio || 1);
+    if (canvas.width !== Math.round(w*ratio) || canvas.height !== Math.round(h*ratio)) {
+      canvas.width = Math.round(w*ratio); canvas.height = Math.round(h*ratio);
+    }
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+    ctx.clearRect(0,0,w,h);
+    const red = '#ff635b', white = '#f5f6f8', gray = '#888f98';
+    const line = (points, stroke, width, fill) => {
+      ctx.beginPath();
+      points.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+      ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.lineJoin = 'round';
+      if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+      ctx.stroke();
+    };
+    const dot = ([x,y], r, color) => {
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+    };
+    const k = steps[0].keys[0], rotation = poses.every(o => o.p === poses[0].p);
+    const project = ([x,y,z]) => [.866*x + .5*z, .25*x + .866*y - .433*z];
+    const size = Math.min(w/2,h), mid = [w/2,h/2];
+    let path, point;
+    if (rotation) {
+      // For a turn in place, trace the viewing direction (camera up for roll).
+      const [axis, degrees] = turns[k];
+      const r = size * .68;
+      const angle = i => (axis === 0 ? 0 : -Math.PI/2) + (axis === 0 ? -1 : 1)*degrees*i*Math.PI/180;
+      const dir = i => [Math.cos(angle(i)), Math.sin(angle(i))];
+      const origin = axis === 0 ? [mid[0]-r*.47, mid[1]-r*dir(poses.length-1)[1]/2] : [mid[0]-r*dir(poses.length-1)[0]/2,mid[1]+r*.47];
+      path = poses.map((o,i) => shift(origin,dir(i),r));
+      for (let i=0; i<poses.length; i+=4) line([origin,path[i]],'#454b55',1);
+      line([origin,path[step]],red,2);
+      dot(origin,4,white);
+      ctx.fillStyle = gray; ctx.font='11px system-ui'; ctx.textAlign='center';
+      ctx.fillText(axis === 2 ? 'Camera up' : 'View direction',mid[0],h-6);
+    } else {
+      const coords = poses.map(o => project(o.p));
+      const bounds = [0,1].map(j => {
+        const a = coords.map(p => p[j]); return [Math.min(...a), Math.max(...a)];
+      });
+      const scale = Math.min(...bounds.map(([lo,hi],j) => ([w,h][j]-.43*size)/(hi-lo || .001)));
+      const center = bounds.map(([lo,hi]) => (lo+hi)/2);
+      point = p => project(p).map((x,i) => mid[i] + scale*(x-center[i]));
+      path = poses.map(o => point(o.p));
+      const ground = Math.max(...poses.map(o=>o.p[1])) + .08*size/scale;
+      const d = Math.max(16,.14*size)/scale;
+      for (let i=-22; i<=22; ++i) {
+        for (const order of [0,1]) {
+          const grid = s => point(order ? [i*d,ground,s*d] : [s*d,ground,i*d]);
+          line([grid(-30),grid(30)],'#252b33',.8);
+        }
+      }
+      const shadow = poses.map(({p:[x,,z]}) => point([x,ground,z]));
+      line(shadow.slice(0,step+1),'#080b0e',2);
+      for (let i=0; i<=step; i+=4) line([path[i],shadow[i]],'#49505b',.8);
+      line([path[step],shadow[step]],'#646b75',1);
+    }
+    ctx.setLineDash([3,5]); line(path,'#838b96',1.4); ctx.setLineDash([]);
+    line(path.slice(0,step+1),red,2.5);
+    path.forEach((p,i)=> dot(p,i===0 ? 4 : Math.min(2.6,size*.013), i===0 ? white : i<=step ? red : gray));
+    if (!rotation) {
+      const camera = (index, live) => {
+        const {p,basis:[x,y,z]} = poses[index];
+        const length = size * (live ? .15 : .09);
+        const dir = project(z).map(v=>v*length);
+        const front = shift(path[index],dir,1);
+        const corner = (u,v) => shift(shift(front,project(x),u*length*.62),project(y),v*length*.43);
+        const box = [[-1,-1],[1,-1],[1,1],[-1,1],[-1,-1]].map(([u,v])=>corner(u,v));
+        const c = live ? white : '#a5acb780';
+        box.slice(0,4).forEach(b=>line([path[index],b],c,live?1.25:.85));
+        line(box,c,live?1.8:1,live?'#ff685863':null);
+        if (live) line([corner(-.42,-1),corner(0,-1.58),corner(.42,-1)],white,1.4,white);
+      };
+      for (let i=0;i<step-2;i+=4) camera(i,false);
+      camera(step,true);
+    }
+    dot(path[step],7,white); dot(path[step],4.7,red);
+  }
+  new ResizeObserver(() => drawPath(Math.max(1,shown))).observe(canvas);
+  let kbSeen = false, scene = sceneBtns[0].dataset.scene, mode = 'key', cur = 'w', rate = 1;
+  let playing = !reduce;
+  const active = () => mode === 'key' ? vKeys : vCombo;
+  function updatePlayback() {
+    const v = active();
+    if (!steps.length) return;
+    if (!kbSeen || !playing) v.pause();
+    if (!kbSeen) { $$('video',clips).forEach(c=>c.pause()); return; }
     load(v);
-  };
+    if (playing) v.play().catch(err => {
+      if (err.name === 'NotAllowedError' && v === active()) setPlaying(false);
+    });
+  }
+  function setPlaying(on) {
+    playing = on;
+    toggle.textContent = playing ? 'Pause' : 'Play';
+    updatePlayback();
+  }
+  toggle.addEventListener('click', () => setPlaying(!playing));
+  // Loop the short clips together once per second of output time.
+  function syncClips() {
+    const output = active(), phase = output.currentTime % 1;
+    const running = kbSeen && playing && !output.paused && !output.seeking && output.readyState >= 2;
+    for (const v of $$('video', clips)) {
+      if (!v.duration) continue;
+      const t = phase * v.duration;
+      if (Math.abs(v.currentTime - t) > (running ? .09 : .002)) v.currentTime = t;
+      v.playbackRate = rate * v.duration;
+      if (!running) v.pause();
+      else if (v.paused) play(v);
+    }
+  }
+  function showClips(keys) {
+    keyBtns.forEach(b => b.setAttribute('aria-pressed', String(keys.includes(b.dataset.key))));
+    for (const b of [...clips.children]) {
+      if (keys.includes(b.dataset.key)) continue;
+      $('video',b).pause();
+      b.remove();
+    }
+    keys.forEach((k,i) => {
+      let b = clips.querySelector('[data-key="'+k+'"]');
+      if (!b) {
+        b = document.createElement('div');
+        b.className = 'kp-clip';
+        b.dataset.key = k;
+        b.innerHTML = '<video muted loop playsinline preload="auto"></video><kbd>'+glyph(k) +
+          '</kbd><strong>'+keyName(k)+'</strong><span class="kp-matrix">'+matrix(k)+'</span>';
+        const v = $('video',b);
+        v.muted = true;
+        v.setAttribute('aria-label', 'Simulator clip for '+keyName(k));
+        v.addEventListener('loadedmetadata', syncClips, { once:true });
+        v.src = 'media/key_'+ k +'_u4.mp4';
+        clips.appendChild(b);
+      }
+      b.style.order = i;
+      b.classList.toggle('kp-times', i > 0);
+    });
+  }
+  function showStep(step) {
+    if (step === shown || !steps.length) return;
+    const seg = steps[step-1];
+    if (seg !== steps[shown-1]) {
+      showClips(seg.keys);
+      for (const node of $('#kp-segments').children) node.setAttribute('aria-current', String(node === seg.node));
+    }
+    shown = step;
+    syncClips();
+    const product = $('#kp-product');
+    const frame = step * framesPerPress, previous = frame - framesPerPress;
+    const total = steps.length * framesPerPress;
+    product.innerHTML = accumulated(frame) + ' = ' + accumulated(previous) + ' × ' +
+      seg.keys.map(k=>'<span>'+matrix(k)+'</span>').join(' × ');
+    product.setAttribute('aria-label', 'Action at frame ' + frame + ' equals the action at frame ' +
+      previous + ' times ' + seg.keys.map(keyName).join(' times '));
+    $('#kp-step').textContent = 'Frame '+frame+' / '+total;
+    scrub.value = frame;
+    scrub.setAttribute('aria-valuetext', 'Frame '+frame+' of '+total+', '+seg.keys.map(keyName).join(' and '));
+    scrub.style.setProperty('--filled', 100*(step-1)/(steps.length-1)+'%');
+    drawPath(step);
+  }
+  function seek(step) {
+    const v = active();
+    setPlaying(false);
+    v.currentTime = (step * framesPerPress - 1) / fps;
+    showStep(step);
+  }
+  scrub.addEventListener('input', () => seek(+scrub.value / framesPerPress));
+  // Four generated frames at 16 fps per action. Drive all annotations from
+  // the displayed frame, including after a seek or automatic loop.
+  for (const v of [vKeys, vCombo]) {
+    const sync = time => {
+      if (v === active() && v.readyState >= 2 && !v.seeking) {
+        v.classList.add('on');
+        showStep(Math.min(steps.length, Math.floor(time * fps / framesPerPress + 1e-5)+1));
+      }
+    };
+    v.addEventListener('loadeddata', () => sync(v.currentTime));
+    v.addEventListener('seeked', () => {
+      sync(v.currentTime);
+      if (v === active()) syncClips();
+    });
+    for (const event of ['playing', 'pause', 'ratechange']) v.addEventListener(event, () => {
+      if (v === active()) syncClips();
+    });
+    v.addEventListener('waiting', () => {
+      if (v === active()) $$('video',clips).forEach(c=>c.pause());
+    });
+    v.addEventListener('error', () => {
+      if (v === active() && v.getAttribute('src')) { $('#kp-error').hidden = false; setPlaying(false); }
+    });
+    if (v.requestVideoFrameCallback) {
+      const frame = (_, meta) => { if (!v.paused) sync(meta.mediaTime); v.requestVideoFrameCallback(frame); };
+      v.requestVideoFrameCallback(frame);
+    } else {
+      const tick = () => { if (kbSeen && !v.paused) sync(v.currentTime); requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    }
+  }
+  function show() {
+    const [v, other, cols, tile] = mode === 'key' ? [vKeys, vCombo, 4, TILE[cur]] : [vCombo, vKeys, 3, Number(cur)];
+    other.pause(); other.classList.remove('on');
+    v.style.width = cols*100+'%'; v.style.height = '300%';
+    v.style.left = -(tile % cols)*100+'%'; v.style.top = -Math.floor(tile/cols)*100+'%';
+    v.defaultPlaybackRate = rate; v.playbackRate = rate;
+    $('#kp-error').hidden = true;
+    if (v.readyState >= 1) v.currentTime = 0;
+    v.classList.toggle('on', v.readyState >= 2 && !v.seeking);
+    showStep(1);
+    setPlaying(playing);
+  }
   const setScene = id => {
     scene = id;
     sceneBtns.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.scene === id)));
+    $('#kp-target').textContent = sceneBtns.find(b => b.dataset.scene === id).textContent;
     start.src = `media/kp_start_${id}.jpg`;
     [vKeys, vCombo].forEach(v => { v.pause(); v.classList.remove('on'); if (v.getAttribute('src')) { v.removeAttribute('src'); v.load(); } });
     vKeys.dataset.src = `media/kp2_keys_${id}.mp4`; vCombo.dataset.src = `media/kp2_combo_${id}.mp4`;
-    show(); caption();
+    if (steps.length) show();
   };
-  const upper = s => s.charAt(0).toUpperCase() + s.slice(1);
-  const caption = () => {
-    if (mode === 'key') {
-      const b = keyBtns.find(x => x.dataset.key === cur);
-      capKey.textContent = b.querySelector('b').textContent; capName.textContent = upper(b.querySelector('small').textContent);
-    } else {
-      const b = comboBtns[Number(cur)];
-      capKey.textContent = b.querySelector('.kp-num').textContent; capName.textContent = b.querySelector('.kp-cname').textContent;
+  function choose(b, segments, user) {
+    if (user) { b.classList.add('press'); setTimeout(() => b.classList.remove('press'), 120); }
+    comboBtns.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    $('#kp-preset').textContent = mode === 'key' ? glyph(cur)+' · '+keyName(cur) : $('.kp-cname',b).textContent;
+    const row = $('#kp-segments');
+    row.replaceChildren();
+    steps = []; poses = [{p:[0,0,0],basis:[[1,0,0],[0,1,0],[0,0,1]]}];
+    for (const {keys,n} of segments) {
+      const node = document.createElement('button'), first = steps.length+1;
+      node.type = 'button';
+      node.style.flexGrow = n;
+      node.textContent = (keys.length>1 ? '('+keys.map(glyph).join(' + ')+')' : glyph(keys[0]))+' ×'+n;
+      node.setAttribute('aria-label','Go to frame '+(first * framesPerPress)+', '+keys.map(keyName).join(' and '));
+      node.addEventListener('click', () => seek(first));
+      row.appendChild(node);
+      const seg = {keys,node};
+      for (let i=0; i<n; ++i) { steps.push(seg); poses.push(advance(poses[poses.length-1],keys)); }
     }
+    scrub.max = steps.length * framesPerPress;
+    shown = -1;
+    show();
+  }
+  const pickKey = (k,user) => {
+    if (!byKey[k]) return;
+    mode = 'key'; cur = k;
+    choose(byKey[k],[{keys:[k],n:16}],user);
   };
-  const light = keys => keyBtns.forEach(x => x.setAttribute('aria-pressed', String(keys.includes(x.dataset.key))));
-  const restart = v => {
-    v.defaultPlaybackRate = rate; v.playbackRate = rate;
-    if (v.readyState >= 1) v.currentTime = 0;
-    if (kbSeen) play(v);
-  };
-  const setSrc = keys => {
-    const id = keys.join(' ');
-    srcVids.forEach(v => {
-      if (v.dataset.keys !== id) { v.pause(); v.hidden = true; return; }
-      v.hidden = false; restart(v);
-    });
-    minis.forEach((m, i) => {
-      const at = keys.indexOf(m.dataset.key);
-      if (at < 0) { miniVids[i].pause(); m.hidden = true; return; }
-      m.hidden = false; m.style.order = at; m.classList.toggle('kp-x', at > 0); restart(miniVids[i]);   // 12-09: red × before each key after the first
-    });
-  };
-  const srcPlay = on => [...srcVids, ...miniVids].forEach(v => {
-    if (on && !v.hidden && !(v.parentElement.hidden)) play(v); else v.pause();
-  });
-  const pressAnim = b => { b.classList.add('press'); setTimeout(() => b.classList.remove('press'), 120); };
-  const pickKey = (k, user) => {
-    const b = keyBtns.find(x => x.dataset.key === k); if (!b) return;
-    mode = 'key'; cur = k; segs = [];
-    light([k]); setSrc([k]); comboBtns.forEach(x => x.setAttribute('aria-pressed', 'false'));
-    if (user) pressAnim(b);
-    show(); caption();
-  };
-  const pickCombo = (c, user) => {
+  const pickCombo = (c,user) => {
     const b = comboBtns[c]; if (!b) return;
     mode = 'combo'; cur = String(c);
-    comboBtns.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-    if (user) pressAnim(b);
-    segs = b.dataset.segs.split(';').map(x => { const [keys, n] = x.split(':'); return { keys: keys.split(' '), n: Number(n) }; });
-    let acc = 0; segs.forEach(sg => { sg.from = acc; acc += sg.n; });
-    light(segs[0].keys); setSrc(segs[0].keys); lastSeg = -1;
-    show(); caption();
+    choose(b,b.dataset.segs.split(';').map(x => {
+      const [keys,n] = x.split(':'); return {keys:keys.split(' '),n:Number(n)};
+    }),user);
   };
-  // during a combination, light the keys held at the current frame (16 fps, 4 frames per press) and show their unit
-  let lastSeg = -1;
-  const tick = () => {
-    const v = active();
-    const press = v.classList.contains('on') ? Math.min(31, Math.floor(v.currentTime * 16 / 4)) : -1;
-    if (mode === 'combo' && press >= 0 && segs.length) {
-      const n = segs.findIndex(sg => press >= sg.from && press < sg.from + sg.n);
-      if (n !== lastSeg && n >= 0) { lastSeg = n; light(segs[n].keys); setSrc(segs[n].keys); }
-    } else lastSeg = -1;
-    requestAnimationFrame(tick);
-  };
-  requestAnimationFrame(tick);
   keyBtns.forEach(b => b.addEventListener('click', () => pickKey(b.dataset.key, true)));
   comboBtns.forEach((b, c) => b.addEventListener('click', () => pickCombo(c, true)));
   sceneBtns.forEach(b => b.addEventListener('click', () => setScene(b.dataset.scene)));
@@ -272,17 +468,14 @@
     rate = Number(b.dataset.rate);
     $$('[data-rate]', kb).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
     [vKeys, vCombo].forEach(v => { v.defaultPlaybackRate = rate; v.playbackRate = rate; });
-    [...srcVids, ...miniVids].forEach(v => { v.defaultPlaybackRate = rate; v.playbackRate = rate; });
   }));
-  new IntersectionObserver(es => {
-    kbSeen = es[0].intersectionRatio >= 0.35;
-    if (kbSeen) show();
-    else { [vKeys, vCombo].forEach(v => v.pause()); }
-    srcPlay(kbSeen);
-  }, { threshold: [0, 0.35, 1] }).observe(kb);
+  new IntersectionObserver(([entry]) => {
+    kbSeen = entry.isIntersecting;
+    updatePlayback();
+  }, { threshold: 0 }).observe($('#kp-frame'));
   pad.addEventListener('pointerdown', () => pad.focus({ preventScroll: true }));
   document.addEventListener('keydown', e => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
     const inside = pad.contains(document.activeElement);
     if (/^[1-9]$/.test(e.key)) {

@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600;700;800;900&family=Open+Sans:wght@700&display=swap">
   <link rel="stylesheet" href="player.css">
-  <link rel="stylesheet" href="site.css?v=9970dc8e">
+  <link rel="stylesheet" href="site.css?v=064fe1e7">
   <style>
     .lead-note { max-width: 760px; margin: 10px auto 0; color: #5f6368; font-size: 15px; text-align: center; }
     .example-tabs.tabs-top { margin: 0 0 10px; }
@@ -97,11 +97,11 @@
 
       <div class="kp-flow">
         <div class="kp-input">
-          <h3>Motion source</h3>
+          <h3>Extract latent action</h3>
           <div id="kp-clips"></div>
         </div>
         <div class="kp-graph">
-          <h3>Commanded path <small id="kp-step"></small></h3>
+          <h3>Compose in latent space <small id="kp-step"></small></h3>
           <div class="kp-plot">
             <canvas id="kp-path" role="img" aria-label="Requested camera motion from the key commands"></canvas>
           </div>
@@ -111,7 +111,7 @@
           </div>
         </div>
         <div class="kp-result">
-          <h3>LTA output <small id="kp-target"></small></h3>
+          <h3>Transferred result <small id="kp-target"></small></h3>
           <div class="kp-frame" id="kp-frame"><img id="kp-start" alt="" src="media/kp_start_67.jpg">
             <video id="kp-keys" aria-label="Generated video for one repeated key" muted loop playsinline preload="none"></video>
             <video id="kp-combo" aria-label="Generated video for a key sequence" muted loop playsinline preload="none"></video>
@@ -131,7 +131,7 @@
           <button type="button" data-rate="2" aria-pressed="false">2×</button>
         </div>
       </div>
-      <p class="kp-guide">Choose a key or a numbered sequence. Each key press spans four video frames. The counter shows the last frame of each press.</p>
+      <p class="kp-guide">Choose a key or a numbered sequence. The path shows the requested camera motion. The counter marks the last frame of each four-frame press.</p>
           <div class="kp-row">
             <div class="kb-pad kp-pad" id="kb-pad" tabindex="0" aria-label="Keys bound to latent actions"><div class="kp-keys"><button type="button" class="key" data-key="q" aria-pressed="false" aria-label="roll left"><b>Q</b><small>roll left</small></button><button type="button" class="key" data-key="w" aria-pressed="false" aria-label="forward"><b>W</b><small>forward</small></button><button type="button" class="key" data-key="e" aria-pressed="false" aria-label="roll right"><b>E</b><small>roll right</small></button><button type="button" class="key" data-key="r" aria-pressed="false" aria-label="up"><b>R</b><small>up</small></button><span class="kp-sep"></span><span class="spacer"></span><button type="button" class="key wide" data-key="up" aria-pressed="false" aria-label="tilt up"><b>&uarr;</b><small>tilt up</small></button><span class="spacer"></span><button type="button" class="key" data-key="a" aria-pressed="false" aria-label="left"><b>A</b><small>left</small></button><button type="button" class="key" data-key="s" aria-pressed="false" aria-label="back"><b>S</b><small>back</small></button><button type="button" class="key" data-key="d" aria-pressed="false" aria-label="right"><b>D</b><small>right</small></button><button type="button" class="key" data-key="f" aria-pressed="false" aria-label="down"><b>F</b><small>down</small></button><span class="kp-sep"></span><button type="button" class="key wide" data-key="left" aria-pressed="false" aria-label="turn left"><b>&larr;</b><small>turn left</small></button><button type="button" class="key wide" data-key="down" aria-pressed="false" aria-label="tilt down"><b>&darr;</b><small>tilt down</small></button><button type="button" class="key wide" data-key="right" aria-pressed="false" aria-label="turn right"><b>&rarr;</b><small>turn right</small></button></div></div>
             <div class="kp-combos" id="kp-combos" aria-label="Key combinations"><button type="button" class="kp-combo" data-combo="0" aria-pressed="false" title="R &times;6, R+&darr; &times;8, W &times;10, W+&larr; &times;8" data-segs="r:6;r down:8;w:10;w left:8"><span class="kp-num">1</span><span class="kp-cname">Drone</span></button><button type="button" class="kp-combo" data-combo="1" aria-pressed="false" title="D+&larr;+R &times;16, D+&larr;+F &times;16" data-segs="d left r:16;d left f:16"><span class="kp-num">2</span><span class="kp-cname">Spiral</span></button><button type="button" class="kp-combo" data-combo="2" aria-pressed="false" title="D+&larr; &times;32" data-segs="d left:32"><span class="kp-num">3</span><span class="kp-cname">Orbit</span></button><button type="button" class="kp-combo" data-combo="3" aria-pressed="false" title="W &times;6, &rarr; &times;26" data-segs="w:6;right:26"><span class="kp-num">4</span><span class="kp-cname">Walk and turn</span></button><button type="button" class="kp-combo" data-combo="4" aria-pressed="false" title="F+&uarr; &times;16, &rarr; &times;16" data-segs="f up:16;right:16"><span class="kp-num">5</span><span class="kp-cname">Low angle</span></button><button type="button" class="kp-combo" data-combo="5" aria-pressed="false" title="S &times;8, W &times;24" data-segs="s:8;w:24"><span class="kp-num">6</span><span class="kp-cname">Back up, then walk</span></button><button type="button" class="kp-combo" data-combo="6" aria-pressed="false" title="D+E &times;16, D &times;16" data-segs="d e:16;d:16"><span class="kp-num">7</span><span class="kp-cname">Banked slide</span></button><button type="button" class="kp-combo" data-combo="7" aria-pressed="false" title="D &times;16, D+R &times;16" data-segs="d:16;d r:16"><span class="kp-num">8</span><span class="kp-cname">Rising slide</span></button><button type="button" class="kp-combo" data-combo="8" aria-pressed="false" title="A+&rarr; &times;16, W+&rarr; &times;16" data-segs="a right:16;w right:16"><span class="kp-num">9</span><span class="kp-cname">Orbit and exit</span></button></div>
